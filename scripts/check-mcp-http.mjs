@@ -22,7 +22,7 @@ const register=await fetch(local+"/api/auth/register",{method:"POST",headers:{"C
 assert.equal(register.status,200,await register.clone().text());
 const cookie=register.headers.get("set-cookie").split(";")[0];
 const auth=await fetch(local+"/api/oauth/authorize?"+params,{headers:{Cookie:cookie},redirect:"manual"});
-assert.equal(auth.status,200); assert((await auth.text()).includes(email));
+assert.equal(auth.status,200); assert.equal(auth.headers.get("referrer-policy"),"same-origin"); assert(auth.headers.get("content-security-policy").includes("form-action 'self' "+callback+";")); assert((await auth.text()).includes(email));
 params.set("decision","allow");
 const consent=await fetch(local+"/api/oauth/authorize",{method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:params,redirect:"manual"});
 assert.equal(consent.status,303,await consent.clone().text());
