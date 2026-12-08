@@ -53,6 +53,21 @@ async function laneId(api: ApiCall, idOrSlug: unknown) {
   return lane.id;
 }
 
+const WORKSPACE_API_AREAS = new Set([
+  "ops", "dashboard", "operations", "nav", "discovery", "discover", "deals", "accounts",
+  "people", "touchpoints", "tasks", "conversion-assets", "opportunities", "lists",
+  "watchlist", "saved-searches", "sources", "workflows", "ai", "agent", "score",
+  "calibration", "embeddings", "settings", "usage", "alerts", "import", "export", "health",
+]);
+export function isWorkspaceApiPath(path: string): boolean {
+  if (!path.startsWith("/api/") || path.includes("?") || path.includes("#")) return false;
+  try {
+    const segments = path.split("/").slice(2).map(decodeURIComponent);
+    if (segments.some(segment => !segment || segment === "." || segment === ".." || /[\\/\x00-\x1f]/.test(segment))) return false;
+    return WORKSPACE_API_AREAS.has(segments[0]);
+  } catch { return false; }
+}
+
 export const LEADER_TOOLS: LeaderTool[] = [
   {
     name: "leader_overview",
@@ -283,9 +298,36 @@ export const LEADER_TOOLS: LeaderTool[] = [
     run: (a, api) => call(api, "GET", "/api/tasks", { query: (a.query as Args) ?? {} }),
   },
   {
+    name: "leader_get_deal",
+    readOnly: true,
+    description: "Read a deal by ID with its linked account, contacts, tasks, evidence and conversion assets.",
+    inputSchema: obj({ id: str("Deal ID") }, ["id"]),
+    run: (a, api) => call(api, "GET", `/api/deals/${enc(a.id)}`),
+  },
+  {
+    name: "leader_create_task",
+    description: "Create a standalone or deal-linked follow-up task; this does not contact a prospect.",
+    inputSchema: obj({
+      title: str("Task title"), description: str("Task description"),
+      dealId: str("Optional deal ID"), accountId: str("Optional account ID"), personId: str("Optional person ID"),
+      dueAt: str("Optional ISO 8601 due date/time"), priority: enumOf(["LOW", "MEDIUM", "HIGH", "URGENT"], "Priority"),
+    }, ["title"]),
+    run: (a, api) => call(api, "POST", "/api/tasks", { body: pick(a, ["title", "description", "dealId", "accountId", "personId", "dueAt", "priority"]) }),
+  },
+  {
+    name: "leader_update_task",
+    description: "Update, reschedule, complete, dismiss or reopen a task by ID. Only supplied fields change.",
+    inputSchema: obj({
+      id: str("Task ID"), title: str("Task title"), description: str("Task description"),
+      dueAt: str("ISO 8601 due date/time"), priority: enumOf(["LOW", "MEDIUM", "HIGH", "URGENT"], "Priority"),
+      status: enumOf(["OPEN", "DONE", "DISMISSED"], "Status"),
+    }, ["id"]),
+    run: (a, api) => call(api, "PATCH", "/api/tasks", { body: pick(a, ["id", "title", "description", "dueAt", "priority", "status"]) }),
+  },
+  {
     name: "leader_api",
     description:
-      "Call any LEADer API route as the token owner — the escape hatch for everything the other tools don't cover (accounts, people, touchpoints, conversion-assets, sources, imports, exports, alerts, calibration, usage, workflow presets, AI drafting…). Path must start with /api/. See docs/API.md for the route list.",
+      "Call a documented LEADer workspace API route as the token owner — the escape hatch for everything the other tools don't cover (accounts, people, touchpoints, conversion-assets, sources, imports, exports, alerts, calibration, usage, workflow presets, AI drafting…). Account authentication, token, provider credential and cron routes are excluded. See docs/API.md for the route list.",
     inputSchema: obj(
       {
         method: enumOf(["GET", "POST", "PATCH", "PUT", "DELETE"], "HTTP method"),
@@ -297,8 +339,10 @@ export const LEADER_TOOLS: LeaderTool[] = [
     ),
     run: (a, api) => {
       const path = String(a.path);
-      if (!path.startsWith("/api/") || path.startsWith("/api/mcp")) throw new ToolError("path must start with /api/ (and not be /api/mcp)");
-      return call(api, String(a.method), path, { query: a.query as Args | undefined, body: a.body });
+      const method = String(a.method);
+      if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) throw new ToolError("Unsupported HTTP method");
+      if (!isWorkspaceApiPath(path)) throw new ToolError("Use a documented workspace API path; account, credential and cron routes are excluded");
+      return call(api, method, path, { query: a.query as Args | undefined, body: a.body });
     },
   },
 ];

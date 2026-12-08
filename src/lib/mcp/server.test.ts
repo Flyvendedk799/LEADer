@@ -106,3 +106,38 @@ describe("bearerApiToken", () => {
     expect(bearerApiToken(null)).toBeNull();
   });
 });
+
+describe("ChatGPT MCP authorization and CRM", () => {
+  it("allows tool discovery without accessing workspace data", async () => {
+    const api = vi.fn<ApiCall>();
+    const result = await handleRpc(rpc("tools/list"), api, undefined, true, false);
+    expect(result).toMatchObject({ result: { tools: expect.arrayContaining([
+      expect.objectContaining({ name: "leader_overview", securitySchemes: [{ type: "oauth2", scopes: ["leader:operate"] }] }),
+    ]) } });
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("returns a linking challenge without executing unauthenticated tools", async () => {
+    const api = vi.fn<ApiCall>();
+    const challenge = 'Bearer resource_metadata="https://leader.example.com/.well-known/oauth-protected-resource/api/mcp"';
+    const result = await handleRpc(rpc("tools/call", { name: "leader_overview" }), api, undefined, true, false, challenge);
+    expect(result).toMatchObject({ result: { isError: true, _meta: { "mcp/www_authenticate": [challenge] } } });
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("does not expose account-control or privileged APIs through the workspace tool", async () => {
+    const api = vi.fn<ApiCall>();
+    for (const path of ["/api/auth/password", "/api/tokens", "/api/oauth/token", "/api/cron/discover"]) {
+      expect(await handleRpc(rpc("tools/call", { name: "leader_api", arguments: { method: "POST", path } }), api)).toMatchObject({ result: { isError: true } });
+    }
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("routes task creation and changes through the existing owner-scoped API", async () => {
+    const api = vi.fn<ApiCall>(async () => ({ status: 200, data: { id: "task1" } }));
+    await handleRpc(rpc("tools/call", { name: "leader_create_task", arguments: { title: "Follow up", dealId: "deal1" } }), api);
+    expect(api).toHaveBeenCalledWith("POST", "/api/tasks", { body: { title: "Follow up", dealId: "deal1" } });
+    await handleRpc(rpc("tools/call", { name: "leader_update_task", arguments: { id: "task1", status: "DONE" } }), api);
+    expect(api).toHaveBeenCalledWith("PATCH", "/api/tasks", { body: { id: "task1", status: "DONE" } });
+  });
+});

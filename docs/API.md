@@ -21,6 +21,8 @@ curl -H "Authorization: Bearer $LEADER_TOKEN" $LEADER/api/ops/overview
 
 ## MCP server
 
+For ChatGPT / Dotto account linking and the reusable skill package, see [CHATGPT_MCP.md](CHATGPT_MCP.md).
+
 `POST /api/mcp` is a stateless MCP server (Streamable HTTP, JSON responses).
 
 ```bash
@@ -37,8 +39,9 @@ claude mcp add --scope user --transport http leader https://leader.mast3kmedia.d
 | `leader_run_discovery` / `leader_list_runs` / `leader_get_run` / `leader_run_action` | Queue, inspect, cancel, rerun and reorder discovery missions |
 | `leader_run_workflow` / `leader_list_workflow_runs` | Playbooks: daily-sweep, candidate-harvest, pipeline-rescue, operating-day, research-brief |
 | `leader_get_settings` / `leader_update_settings` | Company profile (allowances, budgets), preferences, scoring weights; profile patches are merged |
-| `leader_list_deals` / `leader_list_tasks` | Pipeline and follow-ups |
-| `leader_api` | Any `/api/*` route below |
+| `leader_list_deals` / `leader_get_deal` / `leader_list_tasks` | Pipeline, deal detail and follow-ups |
+| `leader_create_task` / `leader_update_task` | Create, edit, reschedule and complete tasks |
+| `leader_api` | Documented workspace API routes; auth, tokens, credentials and cron excluded |
 
 Tools call the app's own API over loopback (`http://127.0.0.1:$PORT`, or
 `LEADER_INTERNAL_URL`) with the caller's token, so they have exactly the

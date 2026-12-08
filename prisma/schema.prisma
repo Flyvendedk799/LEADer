@@ -220,6 +220,7 @@ model User {
   notes               Note[]
   sessions            Session[]
   apiTokens           ApiToken[]
+  mcpOAuthGrants       McpOAuthGrant[]
   accounts            Account[]
   people              Person[]
   deals               Deal[]
@@ -267,6 +268,7 @@ model ApiToken {
   revokedAt  DateTime?
   lastUsedAt DateTime?
   lastUsedIp String?
+  mcpOAuthGrant McpOAuthGrant?
   createdAt  DateTime  @default(now())
 
   @@index([userId])
@@ -1040,4 +1042,26 @@ model ProviderUsage {
   invoiceReference String?
   createdAt DateTime @default(now())
   @@index([ownerId, kind, createdAt], map: "ProviderUsage_owner_kind_created")
+}
+
+// OAuth authorization codes and rotating refresh tokens for an explicitly
+// registered MCP client. Raw credentials are never persisted.
+model McpOAuthGrant {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId        String
+  redirectUri     String
+  resource        String
+  challenge       String
+  codeHash        String?   @unique
+  codeExpiresAt   DateTime
+  refreshHash     String?   @unique
+  refreshExpiresAt DateTime?
+  apiTokenId      String?   @unique
+  apiToken        ApiToken? @relation(fields: [apiTokenId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now())
+
+  @@index([userId])
+  @@index([codeExpiresAt])
 }

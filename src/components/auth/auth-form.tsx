@@ -48,6 +48,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
         setLoading(false);
         return;
       }
+      if (!isRegister && next.startsWith("/api/oauth/authorize?")) {
+        window.location.assign(next);
+        return;
+      }
       router.push(isRegister ? "/onboarding" : next);
       router.refresh();
     } catch {
