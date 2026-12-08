@@ -20,6 +20,12 @@ async function main() {
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    const overview = await request("/api/ops/overview");
+    assert.equal(overview.status, 200, await overview.clone().text());
+    const state = await overview.json();
+    assert.equal(state.providers.search.searchConfigured, true);
+    assert.equal(state.providers.search.searchReady, false);
+    assert.equal(state.providers.ai, false);
     // The actual server refuses both missing-Google paths before queue creation.
     const lanes = await request("/api/discovery/lanes");
     assert.equal(lanes.status, 200);
