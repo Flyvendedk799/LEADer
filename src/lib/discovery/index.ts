@@ -3,14 +3,13 @@ import * as cheerio from "cheerio";
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { copenhagenDateInput } from "@/lib/dates";
 import { runAi } from "@/lib/ai";
-import { aiConfig } from "@/lib/ai/provider";
+import { aiConfig, aiProviderReadiness } from "@/lib/ai/provider";
+import { assertDiscoveryReadiness, discoveryProviderReadiness, searchProviderFromEnv } from "./provider-readiness";
+export { discoveryProviderReadiness } from "./provider-readiness";
 import { groundedWebSearch, searchModelFor, splitSearchOperators } from "@/lib/ai/antigravity";
-import {
-  getStoredSearchApiKey,
-  normalizeStoredAiKeys,
-  type SearchProvider,
-} from "@/lib/ai/keys";
+import { type SearchProvider } from "@/lib/ai/keys";
 import { ensureEmbedding } from "@/lib/opportunities/similar";
 import { scoreOpportunity } from "@/lib/scoring";
 import { loadCalibration } from "@/lib/scoring/outcomes";
@@ -38,6 +37,7 @@ import {
 import { assertPublicUrl, safeFetch } from "@/lib/ingestion/net";
 import { fetchRssCandidates } from "@/lib/ingestion/rss";
 import { fetchWebCandidates } from "@/lib/ingestion/web";
+import { fundedProcurementSources, isFundedProcurementParser, isPrivateMarketplace, isFundedTechnicalNotice } from "./funded-sources";
 import { tedEstimatedValues, tedPublicationNumber } from "./ted";
 import { DEFAULT_DISCOVERY_LANES, filterLaneCandidates } from "@/lib/crm/lanes";
 import {
@@ -61,6 +61,8 @@ export interface DiscoverySearchInput {
   useAiPlanner?: boolean;
   /** The Tenders lane asked for this run; generated probes never imply it. */
   tenderLane?: boolean;
+  /** Funded-work source scans use buyer-operated public procurement listings. */
+  fundedWork?: boolean;
   /** Also search the official udbud.dk index (funded work is often tendered there). */
   includeOfficialTenders?: boolean;
   onProgress?: (message: string) => Promise<void> | void;
@@ -734,62 +736,6 @@ function evaluateFeedbackSignal(
     signals: exact === "GOOD_RESULT" ? ["learned good"] : [],
     features,
   };
-}
-
-function searchProviderFromEnv(
-  requested: DiscoverySearchInput["provider"] = "auto",
-  aiKeys?: unknown,
-): {
-  provider: SearchProvider | "google" | "none";
-  apiKey: string;
-  configured: boolean;
-  source: "user" | "env" | "subscription" | "none";
-} {
-  if (requested === "none") {
-    return { provider: "none", apiKey: "", configured: false, source: "none" };
-  }
-
-  const stored = normalizeStoredAiKeys(aiKeys);
-  const providers =
-    requested === "auto"
-      ? ([stored?.searchProvider, "tavily", "brave", "serper"].filter(
-          Boolean,
-        ) as SearchProvider[])
-      : [requested as SearchProvider];
-  const ordered = [...new Set(providers)];
-
-  for (const provider of ordered) {
-    const apiKey = getStoredSearchApiKey(aiKeys, provider);
-    if (apiKey) return { provider, apiKey, configured: true, source: "user" };
-  }
-
-  const envKeys: Record<SearchProvider, string | undefined> = {
-    tavily: process.env.TAVILY_API_KEY,
-    brave: process.env.BRAVE_SEARCH_API_KEY,
-    serper: process.env.SERPER_API_KEY,
-  };
-  for (const provider of ordered) {
-    const apiKey = envKeys[provider]?.trim();
-    if (apiKey) return { provider, apiKey, configured: true, source: "env" };
-  }
-
-  // No search key anywhere: an Antigravity plan can still search the open web
-  // through Google grounding, so "auto" falls back to it.
-  if (requested === "auto" && stored?.provider === "gemini-subscription") {
-    return { provider: "google", apiKey: "", configured: true, source: "subscription" };
-  }
-
-  return {
-    provider: requested === "auto" ? "none" : (requested ?? "none"),
-    apiKey: "",
-    configured: false,
-    source: "none",
-  };
-}
-
-export function discoveryProviderReadiness(aiKeys?: unknown) {
-  const state = searchProviderFromEnv("auto", aiKeys);
-  return { searchConfigured: state.configured, searchProvider: state.provider };
 }
 
 function profileText(user: UserProfile): string {
@@ -1676,12 +1622,18 @@ async function enrichWithDetailPage(
     !page.text &&
     !page.attachments?.length
   )
-    return { ...input, provenance: page.provenance };
+    return { ...input, provenance: input.provenance?.status === "read" ? input.provenance : page.provenance };
 
   const rawContent = cleanText(
     [page.budget?.quote, input.rawContent, page.description, page.text].filter(Boolean).join("\n"),
     9000,
   );
+  // The public detail notice may refine a date-only listing with an earlier
+  // submission time. Do not substitute unrelated dates from long page text.
+  const detailDeadline = page.text ? extractExplicitDeadline(page.text) : null;
+  const deadline = input.deadline && detailDeadline &&
+    copenhagenDateInput(input.deadline).slice(0, 10) === copenhagenDateInput(detailDeadline).slice(0, 10) &&
+    detailDeadline < input.deadline ? detailDeadline : input.deadline;
   const attachments = dedupeAttachments([
     ...(input.attachments ?? []),
     ...(page.attachments ?? []),
@@ -1697,6 +1649,7 @@ async function enrichWithDetailPage(
       ) || input.description,
     rawContent: rawContent || input.rawContent,
     attachments,
+    deadline,
     ...pageBudgetFields(input, page.budget),
   });
 }
@@ -2526,6 +2479,7 @@ async function scanSources(
   workspace: Workspace,
   maxResults: number,
   feedbackModel?: FeedbackSignalModel,
+  fundedWork = false,
 ): Promise<{
   candidates: DiscoveryCandidateDto[];
   scanned: number;
@@ -2537,15 +2491,21 @@ async function scanSources(
     where: {
       ownerId,
       enabled: true,
-      workspace,
+      ...(fundedWork && workspace === "DK" ? { workspace: { in: ["DK", "GLOBAL"] } } : { workspace }),
       type: { in: AUTOMATABLE_SOURCE_TYPES as SourceType[] },
       url: { not: null },
     },
     orderBy: [{ lastCheckedAt: "asc" }, { createdAt: "desc" }],
     take: MAX_SCAN_SOURCES,
   });
+  const curated = fundedWork ? fundedProcurementSources(workspace) : workspace === "DK" ? CURATED_DK_DISCOVERY_SOURCES : [];
+  const disabledCurated = fundedWork && curated.length ? await db.source.findMany({
+    where: { ownerId, enabled: false, url: { in: curated.map(source => source.url) } },
+    select: { url: true },
+  }) : [];
+  const disabledUrls = new Set(disabledCurated.map(source => source.url));
   const scanTargets = [
-    ...sources.map((source) => ({
+    ...sources.filter(source => !fundedWork || (isFundedProcurementParser(source.parserKey) && !isPrivateMarketplace(source.url, source.name))).map((source) => ({
       id: source.id,
       name: source.name,
       url: source.url,
@@ -2556,7 +2516,7 @@ async function scanSources(
       region: source.region ?? undefined,
       category: source.category ?? undefined,
     })),
-    ...(workspace === "DK" ? CURATED_DK_DISCOVERY_SOURCES : []),
+    ...curated.filter(source => !disabledUrls.has(source.url)),
   ];
   let scanned = 0;
   let successful = 0;
@@ -2575,7 +2535,7 @@ async function scanSources(
     scanned++;
     try {
       const isCurated = !("id" in source);
-      const mergedKeywords = isCurated
+      const mergedKeywords = isCurated || fundedWork
         ? []
         : [...new Set([...source.keywords, ...queryKeywords])];
       const raw =
@@ -2589,9 +2549,10 @@ async function scanSources(
       successful++;
       for (const item of raw) {
         if (candidates.length >= maxResults) break;
+        if (fundedWork && !isFundedTechnicalNotice(item)) continue;
         const enriched = await enrichWithDetailPage(
           enrichCandidate(item, {
-            country: source.country ?? (workspace === "DK" ? "DK" : undefined),
+            country: source.country ?? (workspace === "DK" && !fundedWork ? "DK" : undefined),
             region: source.region ?? undefined,
             category: source.category ?? undefined,
           }),
@@ -2603,7 +2564,7 @@ async function scanSources(
             {
               sourceName: source.name,
               sourceKind: "source-scan",
-              provider: "saved-sources",
+              provider: fundedWork ? "official-funded-procurement" : "saved-sources",
               query,
             },
             feedbackModel,
@@ -2667,7 +2628,7 @@ async function maybeAiSummary(
 function shouldUseDeterministicDiscoverySummary(
   meta: Pick<DiscoveryCandidateDto, "sourceName" | "provider">,
 ) {
-  return meta.provider === "udbud.dk" || meta.sourceName === "udbud.dk";
+  return meta.provider === "udbud.dk" || meta.sourceName === "udbud.dk" || meta.provider === "official-funded-procurement";
 }
 
 async function toDiscoveryDto(
@@ -2733,7 +2694,7 @@ async function toDiscoveryDto(
     provenance: c.provenance,
     candidateKind,
     title: c.title,
-    description: summaryDa || c.description,
+    description: meta.provider === "official-funded-procurement" ? c.description || summaryDa : summaryDa || c.description,
     summaryDa,
     rawContent: c.rawContent,
     detailText,
@@ -2958,24 +2919,31 @@ export async function runDiscoverySearch(
     },
   });
   if (!user) throw new Error("User not found");
+  const workspace = input.workspace ?? "DK";
+  const resultKind = input.resultKind ?? "all";
+  const providerState = searchProviderFromEnv(input.provider, user.aiKeys);
+  const tenderIntent = !input.fundedWork && workspace === "DK" && resultKind !== "sources" &&
+    (input.tenderLane === true || (input.includeOfficialTenders !== true && isTenderSearchIntent(input.query)));
+  const searchReadiness = await discoveryProviderReadiness(user.aiKeys, ownerId, input.provider);
+  const officialOnlyTenderSearch = shouldUseOfficialOnlyTenderSearch(input, workspace, resultKind, tenderIntent, searchReadiness.searchReady);
+  await assertDiscoveryReadiness(ownerId, user.aiKeys, input, officialOnlyTenderSearch);
+  const aiReady = input.useAiPlanner !== false && (await aiProviderReadiness(user.aiKeys, ownerId)).ready;
   // Rank discovery results through what this owner has actually won.
   const calibratedUser: UserProfile = {
     ...user,
-    useAiSummaries: input.useAiPlanner !== false,
+    useAiSummaries: aiReady,
     calibration: await loadCalibration(ownerId),
   };
 
-  const workspace = input.workspace ?? "DK";
   const maxResults = Math.min(Math.max(input.maxResults ?? 12, 4), 30);
   const collectionLimit = Math.min(maxResults * 2, 60);
-  const providerState = searchProviderFromEnv(input.provider, user.aiKeys);
   const feedbackModel = await loadFeedbackSignalModel(ownerId);
   const [memory, savedIndex] = await Promise.all([
     loadSearchMemory(ownerId, feedbackModel),
     loadSavedDiscoveryIndex(ownerId),
   ]);
   const searchPlan =
-    input.useAiPlanner === false
+    !aiReady
       ? deterministicSearchPlan(
           input.query,
           workspace,
@@ -3012,20 +2980,6 @@ export async function runDiscoverySearch(
   let candidates: DiscoveryCandidateDto[] = [];
   let sourceScanCount = 0;
   let completedSources = 0;
-  const resultKind = input.resultKind ?? "all";
-  const tenderIntent =
-    workspace === "DK" &&
-    resultKind !== "sources" &&
-    (input.tenderLane === true ||
-      // Lanes that add the official index themselves are not tender searches by wording.
-      (input.includeOfficialTenders !== true && isTenderSearchIntent(input.query)));
-  const officialOnlyTenderSearch = shouldUseOfficialOnlyTenderSearch(
-    input,
-    workspace,
-    resultKind,
-    tenderIntent,
-    providerState.configured,
-  );
   const broadProviderState = officialOnlyTenderSearch
     ? {
         provider: "none" as const,
@@ -3198,6 +3152,7 @@ export async function runDiscoverySearch(
       workspace,
       collectionLimit,
       feedbackModel,
+      input.fundedWork,
     );
     sourceScanCount = scanned.scanned;
     completedSources += scanned.successful;
@@ -3306,7 +3261,7 @@ export async function runDiscoverySearch(
     queries,
     searchPlan: effectiveSearchPlan,
     provider,
-    providerConfigured: providerState.configured,
+    providerConfigured: searchReadiness.searchReady,
     sourceScanCount,
     warnings,
   };

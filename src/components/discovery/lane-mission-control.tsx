@@ -414,6 +414,9 @@ export function LaneMissionControl({
 }: {
   readiness?: {
     searchConfigured: boolean;
+    searchReady: boolean;
+    reason?: string | null;
+    aiReason?: string | null;
     searchProvider: string;
     aiConfigured: boolean;
     sourceCount: number;
@@ -1117,8 +1120,8 @@ export function LaneMissionControl({
           {readiness && (
             <p className="text-xs text-muted-foreground">
               Web search:{" "}
-              <span className={readiness.searchConfigured ? "" : "font-medium text-warning"}>
-                {readiness.searchConfigured
+              <span className={readiness.searchReady ? "" : "font-medium text-warning"}>
+                {readiness.searchReady
                   ? readiness.searchProvider === "google"
                     ? "Google (via Antigravity)"
                     : readiness.searchProvider
@@ -1130,10 +1133,9 @@ export function LaneMissionControl({
             </p>
           )}
         </div>
-        {readiness && !readiness.searchConfigured && mode === "search" && (
+        {readiness && !readiness.searchReady && mode === "search" && (
           <p className="rounded-md border border-border bg-surface/40 p-3 text-sm leading-6">
-            Without a web search key, searches only reach udbud.dk tenders and your saved
-            sources. Add Tavily, Brave or Serper for open-web results, or{" "}
+            {readiness.reason || "Web search is not connected."} For a no-provider run, disable web search and AI planning and select sources, or use official DK tenders. You can also{" "}
             <button
               type="button"
               className="font-medium text-primary underline underline-offset-4"

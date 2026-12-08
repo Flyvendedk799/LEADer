@@ -35,6 +35,7 @@ claude mcp add --scope user --transport http leader https://leader.mast3kmedia.d
 | `leader_overview` | Worker, providers, usage vs allowances, counts, lanes, recent missions/workflows with log tails, source scans |
 | `leader_list_candidates` / `leader_get_candidate` | Review queue with scores and reasons / full candidate with evidence |
 | `leader_review_candidate` / `leader_bulk_candidates` | save (→ deal + task), dismiss, duplicate, review, snooze, restore, feedback, edit |
+| `leader_preview_candidate_reset` / `leader_reset_candidates` | Preview and explicitly confirm a permanent owner-only candidate/feedback reset; separately choose whether linked saved deals are deleted |
 | `leader_list_lanes` / `leader_update_lane` / `leader_create_lane` | Inspect and tune discovery lanes |
 | `leader_run_discovery` / `leader_list_runs` / `leader_get_run` / `leader_run_action` | Queue, inspect, cancel, rerun and reorder discovery missions |
 | `leader_run_workflow` / `leader_list_workflow_runs` | Playbooks: daily-sweep, candidate-harvest, pipeline-rescue, operating-day, research-brief |
@@ -61,7 +62,7 @@ validation and ownership checks of the web app.
 
 | Area | Routes |
 |---|---|
-| Discovery | `GET/POST/PATCH /api/discovery/runs`, `GET /api/discovery/runs/:id`, `GET/POST /api/discovery/lanes`, `PATCH /api/discovery/candidates/:id`, `POST /api/discovery/candidates/bulk`, `GET /api/discovery/evaluation` |
+| Discovery | `GET/POST/PATCH /api/discovery/runs`, `GET /api/discovery/runs/:id`, `GET/POST /api/discovery/lanes`, `PATCH /api/discovery/candidates/:id`, `POST /api/discovery/candidates/bulk`, `GET/POST /api/discovery/candidates/reset`, `GET /api/discovery/evaluation` |
 | Ad-hoc discover | `POST /api/discover/search`, `/save`, `/save-source`, `/feedback`, `/import` |
 | CRM | `/api/deals` (+ `/:id`, `/:id/contacted`, `/workflow-actions`), `/api/accounts`, `/api/people`, `/api/touchpoints`, `/api/tasks`, `/api/conversion-assets` (+ `/:id/versions`) |
 | Legacy pipeline | `/api/opportunities` (+ `/:id`, `/:id/notes`, `/:id/similar`, `/bulk`), `/api/lists`, `/api/watchlist`, `/api/saved-searches` |
@@ -74,3 +75,28 @@ validation and ownership checks of the web app.
 | Cron (`CRON_SECRET`) | `POST /api/cron/discover`, `/api/cron/alerts`, `/api/cron/workflows` |
 
 Errors are JSON `{ "error": … }` with 400 (validation), 401, 403, 404, 409 or 500.
+
+
+### Discovery readiness and candidate reset
+
+Overview returns `providers.search.searchConfigured` (selected/stored provider),
+`searchReady` (locally usable credential), and `reason`; `providers.ai` is
+the locally usable credential flag and `aiReadiness` reports the selected
+provider, configured/ready flags and missing-connection reason. A ready API key
+is **not** proof that the remote provider accepts it. A disconnected subscription
+or unreadable stored key is rejected before queueing a requested web/AI mission
+and before paid reservations; worker execution checks again. Source-only
+missions with AI planning disabled and official-only Danish tenders do not
+require paid credentials.
+
+For a full reset, first GET `/api/discovery/candidates/reset`. Confirm the
+returned `candidates`, `linkedDeals`, and `feedback` counts with the owner,
+then POST `{savedDeals:"keep", confirmation:"CLEAR CANDIDATES",
+expectedCandidates, expectedLinkedDeals, expectedFeedback}`. This deletes all
+owner discovery candidates (both workspaces) and feedback, not just the review
+queue. It preserves deals, deal evidence, sources, and mission history. Only
+after separate explicit authorization use `savedDeals:"delete-linked"` and
+`confirmation:"CLEAR CANDIDATES AND LINKED DEALS"`; linked deals and their
+linked legacy opportunities/evidence are also deleted, and related tasks and
+touchpoints are detached. Unrelated deals and other owners' records are never
+included. Reset rejects active discovery/workflow jobs or changed counts.

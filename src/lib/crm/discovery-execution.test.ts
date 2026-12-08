@@ -37,7 +37,9 @@ vi.mock("@/lib/discovery", () => ({
   runDiscoverySearch: mocks.runDiscoverySearch,
 }));
 vi.mock("@/lib/ai", () => ({ runAi: mocks.runAi }));
+vi.mock("@/lib/discovery/provider-readiness", () => ({ assertDiscoveryReadiness: vi.fn() }));
 
+import { assertDiscoveryReadiness } from "@/lib/discovery/provider-readiness";
 import {
   createDiscoveryMission,
   executeDiscoveryMission,
@@ -580,6 +582,16 @@ describe("discovery mission execution", () => {
         }),
       }),
     );
+  });
+
+  it("does not create a mission or run a planner if the selected provider is disconnected", async () => {
+    vi.mocked(assertDiscoveryReadiness).mockRejectedValueOnce(new Error("No Antigravity subscription connected"));
+    await expect(createDiscoveryMission("owner-1", {
+      laneId: lane.id, maxResults: 8, includeWeb: true, includeSources: true, provider: "auto", useAiPlanner: true,
+    })).rejects.toThrow("No Antigravity subscription connected");
+    expect(mocks.db.discoveryMission.create).not.toHaveBeenCalled();
+    expect(mocks.runAi).not.toHaveBeenCalled();
+    expect(mocks.runDiscoverySearch).not.toHaveBeenCalled();
   });
 
   it("passes lane negative keywords into discovery search exclusions", async () => {

@@ -21,9 +21,16 @@ export async function GET(req: Request) {
   }
   const account = await db.user.findUnique({ where: { id: owner }, select: { email: true } });
   if (!account) return error(401, "Sign in again to authorize");
+  // Browsers also apply form-action to the 303 redirect after form submission.
+  // Permit the registered callback path, without permitting arbitrary origins.
+  const callback = new URL(cfg.redirectUri);
+  const callbackSource = callback.origin + callback.pathname.replaceAll(";", "%3B");
   const fields = [...params.entries()].filter(([key]) => ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource", "scope"].includes(key)).map(([k, v]) => '<input type="hidden" name="' + escapeHtml(k) + '" value="' + escapeHtml(v) + '">').join("");
   return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect LEADer</title><main><h1>Connect ChatGPT to LEADer</h1><p>Account: ' + escapeHtml(account.email) + '</p><p>Allow ChatGPT to read and modify your LEADer workspace, including discovery, CRM, tasks, workflows and settings. This can consume configured provider allowances. It cannot mint personal API tokens or change your password.</p><p>You can revoke access in Settings → Security → API access.</p><form method="post" action="/api/oauth/authorize">' + fields + '<button name="decision" value="allow">Allow access</button> <button name="decision" value="deny">Deny</button></form></main></html>', {
-    headers: { ...noStore, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" },
+    // no-referrer makes browsers send Origin: null on a normal HTML form POST.
+    // same-origin preserves the consent origin check and still hides the URL
+    // from the cross-origin OAuth callback.
+    headers: { ...noStore, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; form-action 'self' ${callbackSource}; frame-ancestors 'none'; base-uri 'none'`, "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff" },
   });
 }
 

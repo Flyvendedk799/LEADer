@@ -109,3 +109,11 @@ From another terminal, run `LEADER_OAUTH_TEST_DB=true npm run check:mcp-http`.
 The check uses a fake account, does not follow the callback externally,
 and exercises metadata, tool discovery, consent, code exchange, authorized
 task creation/readback and token rotation. Discard the test database afterward.
+
+
+For the destructive reset contract, against the same disposable local database
+and dev server, run `LEADER_OAUTH_TEST_DB=true npm run check:candidate-reset`.
+It verifies both disconnected-Google planner modes are rejected without a
+mission or reservation, and demonstrates the reset's independent owner scope
+and saved-deal confirmation against two fictional accounts. Never run this
+test on production or a forwarded production database.

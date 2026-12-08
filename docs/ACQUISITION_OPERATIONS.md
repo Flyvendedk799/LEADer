@@ -81,3 +81,26 @@ Use `pg_dump --format=custom` against the configured database; keep the encrypti
 ## Container builds behind a trusted proxy
 
 Normal builds use the base image's trusted CAs. If your environment uses a private trusted proxy, pass its CA bundle as a BuildKit secret: `docker build --secret id=ca_bundle,src=/path/to/trusted-ca-bundle.pem -t leader .`. The bundle is mounted only for build steps; TLS verification remains enabled. `.dockerignore` excludes environment secrets, local database data, browser sessions and exports from the build context.
+
+
+### Funded-work source coverage
+
+Funded-work saved-source missions scan the official Erhvervshus/cluster
+procurement index (EHSYS, including Beyond Beta's funded cluster notices) and
+the EIT Urban Mobility and EIT Food procurement listings. The EIT community
+notices are relevant to European suppliers, so the DK funded-work lane also
+checks these cross-border lists without labelling the buyer Danish. They are
+registered for scheduled discovery for existing users as well as new users,
+and the built-in catalog is available for source-only missions even when
+scheduling is paused. Disabled saved sources stay disabled. DBA Consult,
+Need Consult and other private marketplaces belong to freelance sourcing,
+not funded work. The crawler requires public, non-expired supplier notices
+with technical scope and retains original listing/detail evidence. Ordinary
+grant-application calls and closed procurements are not leads.
+
+Erhvervshus Hovedstaden links to the national EHSYS index; it also aggregates
+regional and cluster procurement notices. The separate Erhvervshus Sjælland
+procurement page currently requires browser rendering, and some programme
+subdomains redirect without exposing a public list. These are not silently
+counted as successfully scanned. Add additional sources only after checking
+their public listing format and access rules.

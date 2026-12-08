@@ -1,3 +1,4 @@
+import { isPrivateMarketplace, isOfficialFundedNotice } from "@/lib/discovery/funded-sources";
 import { qualifyCandidate } from "@/lib/discovery/qualification";
 import { db } from "@/lib/db";
 import { hasConcreteSoftwareTenderScope, isBroadFrameworkTender, isResearchPolicyTender } from "@/lib/discovery/tender-quality";
@@ -669,7 +670,13 @@ export function laneCandidateGate(lane: LaneLike, candidate: CandidateLike): Lan
     return { allowed: false, reason: TENDER_NOTICE_IN_WEB_LANE };
   }
 
-  if (lane.slug === "funded-work") return fundedWorkGate(text);
+  if (lane.slug === "funded-work") {
+    if (isPrivateMarketplace(candidate.url, candidate.sourceName)) return { allowed: false, reason: "private freelance marketplace, not funded procurement" };
+    if (isOfficialFundedNotice(candidate.url) && candidate.organization && candidate.deadline && new Date(candidate.deadline).getTime() >= Date.now() &&
+      candidate.applicationRoute === "APPLICATION" && /request for proposal|request for quotation|open request|procurement|tilbudsfrist|indkøb|indkoeb/i.test(evidenceText) &&
+      /software|website|web development|digital|platform|\bai\b|automation|technical|data|prototype|integration/i.test(`${candidate.title} ${candidate.description ?? ""}`)) return { allowed: true };
+    return fundedWorkGate(text);
+  }
 
   if (lane.slug !== "tenders-procurement") return { allowed: true };
 

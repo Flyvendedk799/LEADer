@@ -21,6 +21,12 @@ describe("traceable candidate facts", () => {
     expect(fields.find(f => f.field === "Budget / rate")).toMatchObject({ status: "snippet", url: candidate.url });
     expect(fields.find(f => f.field === "Deadline")?.quote).toContain("20. december 2026");
   });
+  it("cites a precise submission time even when a listing date appears first", () => {
+    const text = "Deadline: 15 December 2026. Details: Deadline for submissions: 15 December 2026 at 16.00 (CET)";
+    const deadline = new Date("2026-12-15T15:00:00.000Z");
+    const result = citeCandidateFields({ title: "AI validation", rawContent: text, deadline, provenance: { status: "read", retrievedAt: "2026-12-08T12:00:00Z" } });
+    expect(result.find(f => f.field === "Deadline")).toMatchObject({ status: "source", quote: expect.stringContaining("16.00") });
+  });
   it("interprets Danish dates in Copenhagen, independent of server timezone", () => {
     expect(extractDeadline("8. december 2026 23:45")?.toISOString()).toBe("2026-12-08T22:45:00.000Z");
     expect(extractDeadline("8. juni 2026")?.toISOString()).toBe("2026-06-08T21:59:00.000Z");

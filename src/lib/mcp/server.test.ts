@@ -133,6 +133,15 @@ describe("ChatGPT MCP authorization and CRM", () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it("routes a candidate reset preview and separately confirmed reset", async () => {
+    const api = vi.fn<ApiCall>(async () => ({ status: 200, data: { ok: true } }));
+    await handleRpc(rpc("tools/call", { name: "leader_preview_candidate_reset" }), api);
+    expect(api).toHaveBeenCalledWith("GET", "/api/discovery/candidates/reset", undefined);
+    const args = { savedDeals: "keep", confirmation: "CLEAR CANDIDATES", expectedCandidates: 4, expectedLinkedDeals: 1, expectedFeedback: 2 };
+    await handleRpc(rpc("tools/call", { name: "leader_reset_candidates", arguments: args }), api);
+    expect(api).toHaveBeenCalledWith("POST", "/api/discovery/candidates/reset", { body: args });
+  });
+
   it("routes task creation and changes through the existing owner-scoped API", async () => {
     const api = vi.fn<ApiCall>(async () => ({ status: 200, data: { id: "task1" } }));
     await handleRpc(rpc("tools/call", { name: "leader_create_task", arguments: { title: "Follow up", dealId: "deal1" } }), api);

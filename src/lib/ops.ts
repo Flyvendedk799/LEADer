@@ -2,7 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { companyProfile } from "@/lib/company-profile";
 import { discoveryProviderReadiness } from "@/lib/discovery";
-import { hasLlm } from "@/lib/ai/provider";
+import { aiProviderReadiness } from "@/lib/ai/provider";
+import { FUNDED_PROCUREMENT_SOURCES } from "@/lib/discovery/funded-sources";
 import { usagePeriods } from "@/lib/jobs/usage";
 
 // Read models for operators and agents: one call that answers "is LEADer
@@ -52,10 +53,11 @@ export async function opsOverview(user: { id: string; aiKeys: unknown; companyPr
   ]);
   const used = (rows: typeof daily, kind: string) => rows.find((r) => r.kind === kind)?._sum.units ?? 0;
   const heartbeat = worker[0]?.updatedAt ?? null;
+  const ai = await aiProviderReadiness(user.aiKeys, ownerId);
   return {
     generatedAt: new Date().toISOString(),
     worker: { up: Boolean(heartbeat && Date.now() - heartbeat.getTime() < 60_000), lastHeartbeat: heartbeat, instances: worker },
-    providers: { search: discoveryProviderReadiness(user.aiKeys as never), ai: hasLlm(user.aiKeys as never) },
+    providers: { search: await discoveryProviderReadiness(user.aiKeys, ownerId), ai: ai.ready, aiReadiness: ai },
     budget: {
       search: { today: used(daily, "SEARCH"), dailyLimit: profile.dailySearchQueries, month: used(monthly, "SEARCH"), monthlyLimit: profile.monthlySearchQueries },
       ai: { today: used(daily, "AI"), dailyLimit: profile.dailyAiCalls, month: used(monthly, "AI"), monthlyLimit: profile.monthlyAiCalls },
@@ -76,6 +78,7 @@ export async function opsOverview(user: { id: string; aiKeys: unknown; companyPr
     lanes: lanes.map(({ _count, ...lane }) => ({ ...lane, candidates: _count.candidates, missions: _count.missions })),
     recentMissions: missions.map(({ log, lane, _count, ...m }) => ({ ...m, lane: lane?.slug, candidates: _count.candidates, logTail: tail(log, 6) })),
     recentWorkflows: workflows.map(({ log, ...w }) => ({ ...w, logTail: tail(log, 6) })),
+    fundedProcurementCatalog: FUNDED_PROCUREMENT_SOURCES.map(source => ({ ...source, registered: sources.some(saved => saved.url === source.url), enabled: sources.find(saved => saved.url === source.url)?.enabled ?? true })),
     sources: sources.map(({ discoveryRuns, ...s }) => ({ ...s, lastRun: discoveryRuns[0] ? { ...discoveryRuns[0], log: discoveryRuns[0].log?.slice(-600) ?? null } : null })),
   };
 }
