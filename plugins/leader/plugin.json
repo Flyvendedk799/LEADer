@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "leader",
+  "version": "0.1.0",
+  "description": "Operate your LEADer client-acquisition workspace using authenticated MCP tools.",
+  "author": { "name": "Mast3kmedia" },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "LEADer",
+        "shortDescription": "Lead intelligence and CRM",
+        "longDescription": "Review evidence-backed leads, run discovery, manage your pipeline, follow-up tasks and workflows, and inspect provider usage in your own LEADer account.",
+        "developerName": "Mast3kmedia",
+        "category": "Productivity",
+        "capabilities": ["Interactive"],
+        "defaultPrompt": "Review my LEADer workspace and identify the most actionable opportunities.",
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/icon.svg"
+      }
+    }
+  }
+}

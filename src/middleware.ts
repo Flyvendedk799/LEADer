@@ -11,10 +11,12 @@ import { SESSION_COOKIE, bearerApiToken } from "@/lib/auth/constants";
 // API requests may instead carry `Authorization: Bearer ldr_…` (personal API token).
 
 const PUBLIC_PAGES = ["/login", "/register"];
-const PUBLIC_API_PREFIXES = ["/api/auth", "/api/health", "/api/cron"];
+const PUBLIC_API_PREFIXES = ["/api/auth", "/api/health", "/api/cron", "/api/oauth"];
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PAGES.includes(pathname)) return true;
+  if (pathname === "/api/mcp" || pathname === "/.well-known/oauth-authorization-server" ||
+      pathname === "/.well-known/oauth-protected-resource" || pathname === "/.well-known/oauth-protected-resource/api/mcp") return true;
   if (PUBLIC_API_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
   return false;
 }

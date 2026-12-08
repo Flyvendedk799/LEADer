@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+// Local disposable HTTP smoke test. Start the app against a disposable DB
+// with the exact fake OAuth configuration documented in CHATGPT_MCP.md.
+// This creates a test account and a task; discard the test database afterward.
+if (process.env.LEADER_OAUTH_TEST_DB !== "true") throw new Error("This check requires an explicitly disposable local database.");
+const local = "http://127.0.0.1:35439";
+const origin = "https://leader.example";
+const clientId = "leader-test-client";
+const secret = "fake-local-secret-for-oauth-check-only";
+const callback = "https://chatgpt.example/callback";
+const scope = "leader:operate";
+const verifier = "a".repeat(43);
+const params = new URLSearchParams({client_id:clientId,redirect_uri:callback,response_type:"code",state:"test",scope,resource:origin+"/api/mcp",code_challenge:createHash("sha256").update(verifier).digest("base64url"),code_challenge_method:"S256"});
+const rpc = (method,params, token) => fetch(local+"/api/mcp",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+const meta = await fetch(local+"/.well-known/oauth-protected-resource/api/mcp");
+assert.equal(meta.status,200); assert.equal((await meta.json()).resource,origin+"/api/mcp");
+const list = await rpc("tools/list",{}); assert.equal(list.status,200); const tools=(await list.json()).result.tools; assert(tools.some(t=>t.name==="leader_create_task"));
+const denied=await rpc("tools/call",{name:"leader_list_tasks"}); assert.equal((await denied.json()).result.isError,true);
+const email="oauth-http-"+randomUUID()+"@example.invalid";
+const register=await fetch(local+"/api/auth/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password:"test-local-password-12345"})});
+assert.equal(register.status,200,await register.clone().text());
+const cookie=register.headers.get("set-cookie").split(";")[0];
+const auth=await fetch(local+"/api/oauth/authorize?"+params,{headers:{Cookie:cookie},redirect:"manual"});
+assert.equal(auth.status,200); assert((await auth.text()).includes(email));
+params.set("decision","allow");
+const consent=await fetch(local+"/api/oauth/authorize",{method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:params,redirect:"manual"});
+assert.equal(consent.status,303,await consent.clone().text());
+const code=new URL(consent.headers.get("location")).searchParams.get("code"); assert(code);
+const token=await fetch(local+"/api/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:secret,grant_type:"authorization_code",code,redirect_uri:callback,code_verifier:verifier,resource:origin+"/api/mcp"})});
+assert.equal(token.status,200,await token.clone().text());
+const {access_token,refresh_token}=await token.json();
+const created=await rpc("tools/call",{name:"leader_create_task",arguments:{title:"Local OAuth smoke check"}},access_token);
+const result=await created.json(); assert.equal(result.result.isError,false,JSON.stringify(result));
+const task=JSON.parse(result.result.content[0].text); assert.equal(task.title,"Local OAuth smoke check");
+const tasks=await rpc("tools/call",{name:"leader_list_tasks"},access_token); const got=JSON.parse((await tasks.json()).result.content[0].text);
+assert(got.tasks.some(t=>t.id===task.id));
+const refreshed=await fetch(local+"/api/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:secret,grant_type:"refresh_token",refresh_token,resource:origin+"/api/mcp"})});
+assert.equal(refreshed.status,200); const next=await refreshed.json();
+assert.equal((await rpc("tools/call",{name:"leader_list_tasks"},access_token)).status,401);
+assert.equal((await rpc("tools/call",{name:"leader_list_tasks"},next.access_token)).status,200);
+console.log("HTTP smoke passed: metadata, anonymous discovery, login consent, code exchange, scoped task create/read, refresh and old token invalidation. "+tools.length+" tools.");
