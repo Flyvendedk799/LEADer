@@ -7,7 +7,7 @@ import { ensureDefaultDiscoveryLanes } from "@/lib/crm/lanes";
 import { maintainDiscoveryCandidates } from "@/lib/crm/lane-hygiene";
 import { discoveryProviderReadiness } from "@/lib/discovery";
 import { AUTOMATABLE_SOURCE_TYPES } from "@/lib/types";
-import { hasLlm } from "@/lib/ai/provider";
+import { aiProviderReadiness } from "@/lib/ai/provider";
 import { db } from "@/lib/db";
 import { workspaceFromRoute } from "@/lib/workspace-context";
 
@@ -53,9 +53,11 @@ export default async function DiscoverPage(props: {
       type: { in: AUTOMATABLE_SOURCE_TYPES },
     },
   });
+  const ai = await aiProviderReadiness(user.aiKeys, ownerId);
   const readiness = {
-    ...discoveryProviderReadiness(user.aiKeys),
-    aiConfigured: hasLlm(user.aiKeys),
+    ...await discoveryProviderReadiness(user.aiKeys, ownerId),
+    aiConfigured: ai.ready,
+    aiReason: ai.reason,
     sourceCount,
   };
 

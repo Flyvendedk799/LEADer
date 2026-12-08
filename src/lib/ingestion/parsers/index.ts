@@ -247,7 +247,39 @@ function needAssignments($: cheerio.CheerioAPI, pageUrl: string): OpportunityCan
   return out;
 }
 
+/** EIT's official procurement cards; closed/archive and non-procurement calls
+ * never become leads. The linked detail is enriched by the normal crawler. */
+function eitProcurement($: cheerio.CheerioAPI, pageUrl: string, kind: "urban" | "food"): OpportunityCandidate[] {
+  const urban = kind === "urban";
+  const cards = $(urban ? ".jet-listing-grid__item" : ".js-filter-results .card");
+  if (!cards.length && !(urban ? /no (?:requests|results|items)/i : /total of 0 items/i).test($("body").text())) {
+    throw new Error("EIT procurement listing markup changed or unavailable");
+  }
+  const out: OpportunityCandidate[] = [];
+  const seen = new Set<string>();
+  cards.each((_, el) => {
+    const card = $(el);
+    const readable = card.clone();
+    readable.find("style,script").remove();
+    readable.find("div,p,span,h3,h4,a,li").append(" ");
+    const text = clean(readable.text());
+    if (urban ? !/\bopen request\b/i.test(text) : /\bclosed\b/i.test(text) || !/\bprocurement\b/i.test(text)) return;
+    const title = clean(card.find("h3").first().text());
+    const url = abs(card.find(urban ? "a[href*='/request-for-proposal/']" : "h3 a[href*='/open-calls/']").first().attr("href"), pageUrl);
+    const deadline = extractExplicitDeadline(text);
+    if (!title || !url || !deadline || deadline.getTime() < Date.now() || seen.has(url)) return;
+    // Listing snippets identify the buyer (including the specific EIT UM entity).
+    const buyer = urban ? text.match(/\b(EIT Urban Mobility(?: Innovation Hub [A-Za-z ]+? (?:B\.V\.|S\.L\.)| Foundation| S\.L\.U\.)?)(?=\s|,|$)/i)?.[1] ?? "EIT Urban Mobility" : "EIT Food";
+    seen.add(url);
+    out.push({ title, url, organization: buyer, deadline, applicationRoute: "APPLICATION", category: "Tender", currency: "EUR", region: "Europe",
+      description: `Request for proposal. ${text}`, rawContent: ("Request for proposal. " + text).slice(0, 4000) });
+  });
+  return out;
+}
+
 export const PARSERS: Record<string, SiteParser> = {
+  "eit-urban-procurement": ($, url) => eitProcurement($, url, "urban"),
+  "eit-food-procurement": ($, url) => eitProcurement($, url, "food"),
   "need-assignments": needAssignments,
   "dba-assignments": dbaAssignments,
   ehsys: ($, pageUrl) => {

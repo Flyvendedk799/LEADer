@@ -6,6 +6,7 @@ import { dealQuery } from "@/lib/crm/deal-query";
 import type { Prisma } from "@prisma/client";
 
 import { HttpError } from "@/lib/api";
+import { assertDiscoveryReadiness } from "@/lib/discovery/provider-readiness";
 import { db } from "@/lib/db";
 import { runAi } from "@/lib/ai";
 import {
@@ -702,6 +703,7 @@ async function prepareDiscoveryMission(
   });
   if (!lane) throw new Error("Discovery lane not found");
 
+  await preflightMission(ownerId, input, lane as MissionLane);
   const workspace = input.workspace ?? (lane.workspace as Workspace);
   const queryCount = queryLimitForMode(input.searchMode, input.queryCount);
   const plan = input.useAiPlanner
@@ -768,6 +770,12 @@ async function prepareDiscoveryMission(
   };
 }
 
+async function preflightMission(ownerId: string, input: DiscoveryMissionInput, lane: Pick<MissionLane, "slug" | "workspace">) {
+  const user = await db.user.findUnique({ where: { id: ownerId }, select: { aiKeys: true } });
+  if (!user) throw new HttpError(404, "User not found");
+  await assertDiscoveryReadiness(ownerId, user.aiKeys, input, isOfficialOnlyTenderInput(lane, input.workspace ?? lane.workspace, input));
+}
+
 export async function createDiscoveryMission(
   ownerId: string,
   input: DiscoveryMissionInput,
@@ -779,6 +787,7 @@ export async function createDiscoveryMission(
   });
   if (!lane) throw new Error("Discovery lane not found");
 
+  await preflightMission(ownerId, input, lane as MissionLane);
   const workspace = input.workspace ?? (lane.workspace as Workspace);
   const queryCount = queryLimitForMode(input.searchMode, input.queryCount);
   const focus = cleanTerm(input.query || input.freeformBrief, 500);
@@ -892,6 +901,7 @@ export async function executeDiscoveryMission(
         ? "Planning search probes with AI; wide missions can take a few minutes."
         : "Compiling lane search probes without AI planning.",
     );
+    if (checkpoint?.version === 1 && !checkpoint.result) await preflightMission(ownerId, input, checkpoint.prepared.lane);
     const prepared = checkpoint?.version === 1 ? checkpoint.prepared : await prepareDiscoveryMission(ownerId, input);
     if (!checkpoint) await saveCheckpoint({ version: 1, prepared });
     const prepareMs = Date.now() - prepareStartedAt;
@@ -955,6 +965,7 @@ export async function executeDiscoveryMission(
       provider: broadWebProvider,
       resultKind: "opportunities",
       tenderLane: prepared.lane.slug === "tenders-procurement",
+      fundedWork: prepared.lane.slug === "funded-work",
       // Funded work no longer reads the public tender index: ordinary public
       // tenders belong to the Tenders lane (see fundedWorkGate).
       includeOfficialTenders: prepared.lane.slug === "tenders-procurement",

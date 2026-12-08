@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { ensureDefaultDiscoveryLanes } from "../src/lib/crm/lanes";
 import { companyProfile } from "../src/lib/company-profile";
 import { discoveryProviderReadiness } from "../src/lib/discovery";
+import { FUNDED_PROCUREMENT_SOURCES } from "../src/lib/discovery/funded-sources";
 import { db } from "../src/lib/db";
 import { claimJob, heartbeatJob, releaseJob, type QueueTable } from "../src/lib/jobs/queue";
 import { executeDiscoveryMission } from "../src/lib/crm";
@@ -73,6 +74,13 @@ async function schedule() {
       }
       await tx.$executeRaw`UPDATE "User" SET "companyProfile" = COALESCE("companyProfile", '{}'::jsonb) || '{"starterSourcesInstalled":true}'::jsonb WHERE id = ${user.id}`;
       }
+      // Reconcile the new official lists for existing accounts too, without
+      // changing a source the owner has disabled or edited.
+      for (const source of FUNDED_PROCUREMENT_SOURCES) {
+        if (!await tx.source.findFirst({ where: { ownerId: user.id, url: source.url } })) {
+          await tx.source.create({ data: { ...source, country: source.country ?? null, ownerId: user.id, type: "PROCUREMENT", frequency: "DAILY" } });
+        }
+      }
       const sources = await tx.source.findMany({ where: { ownerId: user.id, enabled: true } });
       for (const source of sources) {
         if (!AUTOMATABLE_SOURCE_TYPES.includes(source.type) || !isSourceDue(source)) continue;
@@ -82,7 +90,7 @@ async function schedule() {
         await tx.workflowRun.upsert({ where: { id }, update: {}, create: { id, ownerId: user.id, playbook: "daily-sweep", trigger: "scheduled", status: "QUEUED", input: { playbook: "daily-sweep", workspace: source.workspace, options: { dailySweep: { sourceId: source.id, includeAlerts: false } } } } });
       }
       if (Number(part("hour")) < profile.discoveryHour) continue;
-      if (profile.dailySearchQueries > 0 && profile.monthlySearchQueries > 0 && discoveryProviderReadiness(user.aiKeys).searchConfigured) {
+      if (profile.dailySearchQueries > 0 && profile.monthlySearchQueries > 0 && (await discoveryProviderReadiness(user.aiKeys, user.id)).searchReady) {
         const lanes = await tx.discoveryLane.findMany({ where: { ownerId: user.id, active: true, slug: { notIn: ["community-manual", "warm-network"] } } });
         const lastSuccess = await tx.discoveryMission.groupBy({ by: ["laneId"], where: { ownerId: user.id, status: { in: ["SUCCESS", "PARTIAL"] } }, _max: { finishedAt: true } });
         const priorities = laneRotationPriorities(lanes, new Map(lastSuccess.filter(row => row._max.finishedAt).map(row => [row.laneId, row._max.finishedAt!])));

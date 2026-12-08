@@ -110,6 +110,36 @@ export function hasLlm(aiKeys?: unknown): boolean {
   return isSubscriptionProvider(cfg.provider) || Boolean(cfg.apiKey);
 }
 
+/** Local credential preflight only: an API key or refreshable login can still be
+ * rejected remotely. Never call a paid provider merely to render readiness. */
+export async function aiCredentialReadiness(cfg: LlmConfig) {
+  const subscription = isSubscriptionProvider(cfg.provider);
+  const configured = subscription || Boolean(cfg.apiKey);
+  let ready = Boolean(cfg.apiKey);
+  let reason: string | null = ready ? null : "No usable AI API key. Configure or re-enter it in Settings → AI.";
+  if (cfg.provider === "gemini-subscription") {
+    const status = cfg.accountId ? await antigravityAccountStore().status(cfg.accountId).catch(() => null) : null;
+    ready = Boolean(status?.connected);
+    reason = ready ? null : "No Antigravity subscription connected. Reconnect Gemini in Settings → AI.";
+  } else if (cfg.provider === "claude-subscription") {
+    const status = cfg.accountId ? await claudeAccountStore().status(cfg.accountId).catch(() => null) : null;
+    const local = status?.connected ? null : await localClaudeCredential.status().catch(() => null);
+    ready = Boolean(status?.connected || (local?.connected && !local.expired));
+    reason = ready ? null : "No usable Claude subscription connected. Reconnect Claude in Settings → AI.";
+  } else if (cfg.provider === "codex") {
+    const local = await localCodexCredential.status().catch(() => null);
+    ready = Boolean(local?.connected && !local.expired);
+    reason = ready ? null : "No usable Codex CLI login on the host. Sign in again.";
+  }
+  return { provider: cfg.provider, configured, ready, reason, verification: ready ? (subscription ? "connected" as const : "unverified-key" as const) : "missing" as const };
+}
+
+export async function aiProviderReadiness(aiKeys: unknown, ownerId: string) {
+  const state = await aiCredentialReadiness(aiConfig(aiKeys, ownerId));
+  // An encrypted value that cannot be opened is still configured, not usable.
+  return { ...state, configured: state.configured || Boolean(normalizeStoredAiKeys(aiKeys)?.encryptedApiKey) };
+}
+
 /**
  * "There is no subscription login to use" — the one provider failure that is not
  * an error so much as a configuration state, and the one the AI gateway answers
@@ -139,6 +169,10 @@ export async function chat(
   cfg: LlmConfig = aiConfig(),
 ): Promise<string> {
   if (process.env.NODE_ENV !== "test" && !cfg.accountId) throw new Error("An owner is required for paid AI calls");
+  if (process.env.NODE_ENV !== "test") {
+    const readiness = await aiCredentialReadiness(cfg);
+    if (!readiness.ready) throw new Error(readiness.reason ?? "AI credential unavailable");
+  }
   const reservation = process.env.NODE_ENV === "test" ? null : await reserveUsage(cfg.accountId!, "AI");
   let usage: { inputTokens?: number; outputTokens?: number } = {};
   const metered = { ...opts, onUsage: (value: typeof usage) => { usage = value; opts.onUsage?.(value); } };

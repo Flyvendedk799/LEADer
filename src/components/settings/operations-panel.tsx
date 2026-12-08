@@ -4,8 +4,8 @@ import Link from "next/link";
 import { UsageLedger } from "./usage-ledger";
 type Operations = {
   conversion: Array<{ source: string; candidates: number; accepted: number; won: number; lost: number; contacted: number; proposals: number; meanDaysToWin: number | null }>;
-  worker: { ready: boolean; lastHeartbeat?: string }; ai: boolean;
-  search: { searchConfigured: boolean; searchProvider: string }; oldestQueuedAt?: string;
+  worker: { ready: boolean; lastHeartbeat?: string }; ai: boolean; aiReadiness?: { reason?: string | null; verification: string };
+  search: { searchConfigured: boolean; searchReady: boolean; searchProvider: string; reason?: string | null }; oldestQueuedAt?: string;
   sources: Array<{ id: string; name: string; type: string; discoveryRuns: Array<{ status: string; foundCount: number; log?: string | null }> }>;
   usage: { daily: Array<{ kind: string; _sum: { units: number | null; reservedUsd?: string | number } }>; monthly: Array<{ kind: string; _sum: { units: number | null; reservedUsd?: string | number } }> };
 };
@@ -21,7 +21,7 @@ export function OperationsPanel() {
     return () => { live = false; clearInterval(timer); };
   }, []);
   return <section className="space-y-3 rounded border bg-card p-4"><h2 className="font-semibold">Discovery health</h2>{error && <p role="status">{error}</p>}{!state ? <p>Checking connections…</p> : <>
-    <div className="flex flex-wrap gap-4 text-sm"><span>Worker: {state.worker.ready ? "online" : "offline — start npm run worker"}</span><span>Search: {state.search.searchConfigured ? state.search.searchProvider : "not connected"}</span><span>AI: {state.ai ? "configured" : "not connected"}</span></div>
+    <div className="flex flex-wrap gap-4 text-sm"><span>Worker: {state.worker.ready ? "online" : "offline — start npm run worker"}</span><span>Search: {state.search.searchReady ? state.search.searchProvider : state.search.reason || "not connected"}</span><span>AI: {state.ai ? "credential available (not remotely verified)" : state.aiReadiness?.reason || "not connected"}</span></div>
     <p className="text-sm text-muted-foreground">Today: {state.usage.daily.map(row => `${row._sum.units ?? 0} ${row.kind.toLowerCase()} requests`).join(" · ") || "No paid requests"}. This month: {state.usage.monthly.map(row => `${row._sum.units ?? 0} ${row.kind.toLowerCase()} requests`).join(" · ") || "none"}.</p>
     <p className="text-sm text-muted-foreground">Reserved estimates: ${state.usage.daily.reduce((sum, row) => sum + Number(row._sum.reservedUsd ?? 0), 0).toFixed(2)} today · ${state.usage.monthly.reduce((sum, row) => sum + Number(row._sum.reservedUsd ?? 0), 0).toFixed(2)} this month. Actual provider invoices may differ.</p>
     {state.oldestQueuedAt && <p className="text-sm">Oldest queued discovery: {new Date(state.oldestQueuedAt).toLocaleString()}</p>}

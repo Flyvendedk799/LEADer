@@ -4,6 +4,7 @@ Use dedicated MCP tools first. The generic `leader_api` takes method, path, opti
 
 - GET /api/dashboard, /api/ops/overview, /api/operations, /api/nav/counts: daily state and health.
 - GET /api/ops/candidates: status, lane, missionId, q, minScore, workspace, sort, limit, offset. GET /api/ops/candidates/:id: evidence.
+- GET/POST /api/discovery/candidates/reset: preview/confirmed owner-only permanent reset of candidate history and feedback, with a separate explicit linked-deal deletion choice.
 - GET/POST/PATCH /api/discovery/runs, GET /api/discovery/runs/:id; GET/POST /api/discovery/lanes; PATCH /api/discovery/candidates/:id; POST /api/discovery/candidates/bulk.
 - GET/POST /api/deals and GET/PATCH/DELETE /api/deals/:id; /api/deals/:id/contacted; /api/deals/workflow-actions. Do not mark contacted unless actual contact is verified.
 - /api/accounts, /api/people, /api/touchpoints, /api/tasks, /api/conversion-assets (and versions): CRM. GET /api/tasks accepts dealId and status; PATCH /api/tasks uses an id and permitted patch.

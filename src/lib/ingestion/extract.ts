@@ -3,6 +3,14 @@ import { copenhagenDate } from "@/lib/dates";
 // (The AI extract action gives richer results when a key is configured.)
 
 const MONTHS_DA: Record<string, number> = {
+  january: 0,
+  february: 1,
+  march: 2,
+  may: 4,
+  june: 5,
+  july: 6,
+  october: 9,
+  oct: 9,
   januar: 0,
   februar: 1,
   marts: 2,
@@ -241,11 +249,14 @@ export function extractDeadline(text: string): Date | null {
   }
 
   // "15. marts 2026" / "15 marts"
-  const da = t.match(/(\d{1,2})\.?\s+([a-zæøå]+)\s*(20\d{2})?(?:\s+(?:kl\.?\s*)?(\d{1,2})[.:](\d{2}))?/);
+  const da = t.match(/(\d{1,2})\.?\s+([a-zæøå]+)\s*(20\d{2})?(?:\s+(?:(?:kl\.?|at)\s*)?(\d{1,2})[.:](\d{2}))?/);
   if (da && MONTHS_DA[da[2]] != null) {
     const year = da[3] ? Number(da[3]) : new Date().getFullYear();
     return makeDate(year, MONTHS_DA[da[2]], Number(da[1]), da[4] ? Number(da[4]) : 23, da[5] ? Number(da[5]) : 59);
   }
+  // English month-first format used by EIT listings: December 18, 2026.
+  const en = t.match(/\b([a-z]+)\s+(\d{1,2}),?\s+(20\d{2})\b/);
+  if (en && MONTHS_DA[en[1]] != null) return makeDate(Number(en[3]), MONTHS_DA[en[1]], Number(en[2]));
   return null;
 }
 

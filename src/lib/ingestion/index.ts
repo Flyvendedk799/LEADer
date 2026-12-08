@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { isFundedProcurementParser, isFundedTechnicalNotice } from "@/lib/discovery/funded-sources";
 import { scoreOpportunity } from "@/lib/scoring";
 import { loadCalibration, recomputeCalibration } from "@/lib/scoring/outcomes";
 import { persistCandidate } from "@/lib/crm";
@@ -146,9 +147,10 @@ export async function runDiscoveryForSource(
 
     await ensureDefaultDiscoveryLanes(source.ownerId);
     const lane = await db.discoveryLane.findUniqueOrThrow({
-      where: { ownerId_slug: { ownerId: source.ownerId, slug: ["dba-assignments", "need-assignments"].includes(source.parserKey ?? "") ? "freelance-contracts" : source.type === "PROCUREMENT" ? "tenders-procurement" : "client-projects" } },
+      where: { ownerId_slug: { ownerId: source.ownerId, slug: isFundedProcurementParser(source.parserKey) ? "funded-work" : ["dba-assignments", "need-assignments"].includes(source.parserKey ?? "") ? "freelance-contracts" : source.type === "PROCUREMENT" ? "tenders-procurement" : "client-projects" } },
     });
     for (const c of candidates) {
+      if (isFundedProcurementParser(source.parserKey) && !isFundedTechnicalNotice(c)) continue;
       if (c.deadline && c.deadline.getTime() < Date.now()) continue;
       if (!laneCandidateGate(lane, c).allowed) continue;
       const breakdown = scoreOpportunity(c, { budgetMaxDkk, weights, calibration });

@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { apiError } from "@/lib/api";
 import { discoveryProviderReadiness } from "@/lib/discovery";
-import { hasLlm } from "@/lib/ai/provider";
+import { aiProviderReadiness } from "@/lib/ai/provider";
 import { usagePeriods } from "@/lib/jobs/usage";
 export async function GET() {
   try {
@@ -27,9 +27,10 @@ export async function GET() {
         AVG(EXTRACT(EPOCH FROM (d."closedAt" - d."createdAt")) / 86400) FILTER (WHERE d.status = 'WON' AND d."closedAt" IS NOT NULL)::float8 AS "meanDaysToWin"
       FROM "DiscoveryCandidate" c LEFT JOIN "Deal" d ON d.id = c."dealId" AND d."ownerId" = ${user.id}
       WHERE c."ownerId" = ${user.id} GROUP BY c."sourceName" ORDER BY COUNT(DISTINCT c."dealId") DESC LIMIT 30`;
+    const ai = await aiProviderReadiness(user.aiKeys, user.id);
     return NextResponse.json({
       worker: { ready: Boolean(worker && Date.now() - worker.updatedAt.getTime() < 60_000), lastHeartbeat: worker?.updatedAt },
-      search: discoveryProviderReadiness(user.aiKeys), ai: hasLlm(user.aiKeys),
+      search: await discoveryProviderReadiness(user.aiKeys, user.id), ai: ai.ready, aiReadiness: ai,
       oldestQueuedAt: queued?.createdAt, sources, conversion, usage: { daily, monthly },
     });
   } catch (error) { return apiError(error); }

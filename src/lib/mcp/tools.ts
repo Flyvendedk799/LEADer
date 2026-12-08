@@ -129,6 +129,25 @@ export const LEADER_TOOLS: LeaderTool[] = [
     run: (a, api) => call(api, "POST", "/api/discovery/candidates/bulk", { body: pick(a, ["ids", "action", "reason"]) }),
   },
   {
+    name: "leader_preview_candidate_reset",
+    readOnly: true,
+    description: "Preview the irreversible reset of all discovery candidates and feedback in both workspaces for the authenticated owner, including how many saved deals would be affected. No changes.",
+    inputSchema: obj({}),
+    run: (_a, api) => call(api, "GET", "/api/discovery/candidates/reset"),
+  },
+  {
+    name: "leader_reset_candidates",
+    description: "Permanently reset discovery candidates and feedback for the authenticated owner in both workspaces. First call leader_preview_candidate_reset and obtain explicit user confirmation of the counts and saved-deal choice. Keep saved deals unless the user separately confirms deleting linked deals and their opportunities/evidence. Never invoke just to empty the review queue.",
+    inputSchema: obj({
+      savedDeals: enumOf(["keep", "delete-linked"], "Keep saved deals or separately delete only deals linked to candidates"),
+      confirmation: enumOf(["CLEAR CANDIDATES", "CLEAR CANDIDATES AND LINKED DEALS"], "Exact confirmed phrase for selected choice"),
+      expectedCandidates: int("Candidate count from preview"),
+      expectedLinkedDeals: int("Linked deal count from preview"),
+      expectedFeedback: int("Discovery feedback count from preview"),
+    }, ["savedDeals", "confirmation", "expectedCandidates", "expectedLinkedDeals", "expectedFeedback"]),
+    run: (a, api) => call(api, "POST", "/api/discovery/candidates/reset", { body: pick(a, ["savedDeals", "confirmation", "expectedCandidates", "expectedLinkedDeals", "expectedFeedback"]) }),
+  },
+  {
     name: "leader_list_lanes",
     readOnly: true,
     description: "All discovery lanes with their query templates, positive/negative keywords, evidence requirements and scoring config.",
